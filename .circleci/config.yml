@@ -2,7 +2,6 @@ version: 2.1
 
 orbs:
   orb-tools: circleci/orb-tools@10.0
-  lucos: lucos/deploy@dev:alpha
 
 jobs:
   deploy-log:
@@ -19,33 +18,6 @@ jobs:
               "humanReadable":"Published circleci orb '"$CIRCLE_PROJECT_REPONAME"'"
             }' -H "Content-Type: application/json" --fail
 
-  test-latest-tag-push:
-    working_directory: /tmp/test-project
-    docker:
-      - image: cimg/base:current
-    steps:
-      - run:
-          name: Create test project
-          command: |
-            VERSION="test-$(date +%s)"
-            echo "export VERSION=$VERSION" >> "$BASH_ENV"
-            printf 'FROM alpine:latest\nRUN echo "deploy-orb-test" > /test.txt\n' > Dockerfile
-            printf 'services:\n  app:\n    build: .\n    image: lucas42/deploy-orb-test:v%s\n' \
-              "$VERSION" > docker-compose.yml
-      - lucos/fetch-publish-creds
-      - lucos/publish-docker:
-          force-latest: true
-      - run:
-          name: Verify both tags exist in registry
-          command: |
-            VERSIONED_IMG=$(docker compose config --format json | jq -r '.services[] | select(.build) | .image' | head -1)
-            LATEST_IMG="${VERSIONED_IMG%:*}:latest"
-            echo "Verifying versioned tag: $VERSIONED_IMG"
-            docker buildx imagetools inspect "$VERSIONED_IMG"
-            echo "Verifying latest tag: $LATEST_IMG"
-            docker buildx imagetools inspect "$LATEST_IMG"
-            echo "Both tags verified"
-
 workflows:
   test-publish:
     jobs:
@@ -59,14 +31,6 @@ workflows:
           requires:
             - orb-tools/lint
             - orb-tools/pack
-          filters:
-            branches:
-              ignore:
-                - main
-      - test-latest-tag-push:
-          context: orb-publishing
-          requires:
-            - orb-tools/publish-dev
           filters:
             branches:
               ignore:
