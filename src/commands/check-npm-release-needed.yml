@@ -22,7 +22,7 @@ steps:
           exit 0
         fi
 
-        LATEST_TAG=$(git tag --list 'v*' --sort=-v:refname | head -1)
+        LATEST_TAG=$(git tag --list 'v*' --sort=-v:refname | sed -n 1p)
 
         if [ -z "$LATEST_TAG" ]; then
           echo "No previous release tag found — first release, proceeding with publish."

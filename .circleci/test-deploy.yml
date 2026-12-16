@@ -209,6 +209,28 @@ jobs:
             [ "$VERSION" = "2.0.0" ] || { echo "FAIL: expected 2.0.0, got $VERSION"; exit 1; }
             echo "PASS: VERSION=$VERSION"
 
+  test-calc-version-many-tags:
+    docker:
+      - image: cimg/base:current
+    steps:
+      - run:
+          name: Set up git repo with a tag list larger than a pipe buffer (regression check for lucos_deploy_orb#213)
+          command: |
+            git init
+            git config user.email "test@circleci.com"
+            git config user.name "CircleCI Test"
+            git commit --allow-empty -m "chore: initial commit"
+            seq 15000 | sed "s|.*|create refs/tags/v1.2.& $(git rev-parse HEAD)|" | git update-ref --stdin
+            git commit --allow-empty -m "fix: a bug fix"
+            echo "export CIRCLE_BRANCH=main" >> "$BASH_ENV"
+      - deploy/calc-version
+      - run:
+          name: Assert patch bump from the highest tag (1.2.15001)
+          command: |
+            source "$BASH_ENV"
+            [ "$VERSION" = "1.2.15001" ] || { echo "FAIL: expected 1.2.15001, got $VERSION"; exit 1; }
+            echo "PASS: VERSION=$VERSION"
+
   deploy-log:
     docker:
       - image: cimg/base:current
@@ -231,6 +253,7 @@ workflows:
       - test-calc-version-patch
       - test-calc-version-minor
       - test-calc-version-major
+      - test-calc-version-many-tags
       - orb-tools/pack:
           persist-to-workspace: true
           requires:
@@ -239,6 +262,7 @@ workflows:
             - test-calc-version-patch
             - test-calc-version-minor
             - test-calc-version-major
+            - test-calc-version-many-tags
           filters:
             branches:
               only:

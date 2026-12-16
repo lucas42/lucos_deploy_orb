@@ -21,7 +21,7 @@ steps:
       name: Determine deployed version from git tags
       command: |
         git fetch --tags
-        VERSION=$(git tag --list 'v*' --sort=-v:refname | head -1 | sed 's/^v//')
+        VERSION=$(git tag --list 'v*' --sort=-v:refname | sed -n 1p | sed 's/^v//')
         if [ -z "$VERSION" ]; then
           VERSION="unknown"
         fi

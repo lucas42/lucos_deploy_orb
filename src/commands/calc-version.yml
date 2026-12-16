@@ -6,7 +6,7 @@ steps:
         set -euo pipefail
 
         # Get the latest version tag (local — zero API calls)
-        LATEST_TAG=$(git tag --list 'v*' --sort=-v:refname | head -1)
+        LATEST_TAG=$(git tag --list 'v*' --sort=-v:refname | sed -n 1p)
 
         if [ -z "$LATEST_TAG" ]; then
           # No tags yet — first release
