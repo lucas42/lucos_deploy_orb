@@ -141,6 +141,39 @@ jobs:
             fi
             source $BASH_ENV
             docker buildx imagetools inspect lucas42/deploy-orb-test:latest
+      - run:
+          name: Prepare for a mirror which refuses connections
+          command: |
+            docker buildx rm builder
+            echo "export VERSION=v${CIRCLE_PIPELINE_ID}-mirror-down" >> $BASH_ENV
+      - deploy/publish-docker:
+          mirror_url: localhost:5999
+          mirror_insecure: true
+          remote_docker: false
+      - run:
+          name: Assert the probe skipped the dead mirror and the image was pushed (regression check for #188)
+          command: |
+            source $BASH_ENV
+            [ "$MIRROR_AVAILABLE" = "false" ]
+            [ -z "$MIRROR_LOGIN_FAILED" ]
+            docker buildx imagetools inspect lucas42/deploy-orb-test:${VERSION}
+      - run:
+          name: Prepare for a mirror which answers the probe but rejects the login
+          command: |
+            docker buildx rm builder
+            echo 'export DOCKER_MIRROR_ACCESS_TOKEN=wrongpassword' >> "$BASH_ENV"
+            echo "export VERSION=v${CIRCLE_PIPELINE_ID}-bad-login" >> $BASH_ENV
+      - deploy/publish-docker:
+          mirror_url: localhost:5001
+          mirror_insecure: true
+          remote_docker: false
+      - run:
+          name: Assert the failed login fell back to Docker Hub and the image was pushed (regression check for #188)
+          command: |
+            source $BASH_ENV
+            [ "$MIRROR_AVAILABLE" = "false" ]
+            [ "$MIRROR_LOGIN_FAILED" = "true" ]
+            docker buildx imagetools inspect lucas42/deploy-orb-test:${VERSION}
 
   test-calc-version-patch:
     docker:
