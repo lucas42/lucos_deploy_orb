@@ -52,8 +52,8 @@ steps:
           MIRROR_SCHEME=http
         fi
         echo "Probing mirror: << parameters.mirror_url >>..."
-        MIRROR_HTTP_CODE=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 ${MIRROR_SCHEME}://<< parameters.mirror_url >>/v2/ 2>/dev/null || echo "000")
-        if [ "$MIRROR_HTTP_CODE" != "000" ]; then
+        # curl exits non-zero only when it gets no HTTP response; a 401 counts as reachable.
+        if MIRROR_HTTP_CODE=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 ${MIRROR_SCHEME}://<< parameters.mirror_url >>/v2/ 2>/dev/null); then
           echo "Mirror is reachable (HTTP $MIRROR_HTTP_CODE), configuring BuildKit to use it."
           printf '[registry."docker.io"]\n  mirrors = ["<< parameters.mirror_url >>"]\n' > /tmp/buildkitd.toml
           if [ "<< parameters.mirror_insecure >>" = "true" ]; then
@@ -73,15 +73,24 @@ steps:
         echo "$DOCKERHUB_ACCESS_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
   - run:
       name: Docker Login (mirror)
-      max_auto_reruns: 2
-      auto_rerun_delay: 5s
       command: |
         source $BASH_ENV
         if [ "$MIRROR_AVAILABLE" != "true" ]; then
           echo "Mirror unavailable — skipping mirror login."
           exit 0
         fi
-        echo "$DOCKER_MIRROR_ACCESS_TOKEN" | docker login --username "$DOCKER_MIRROR_USERNAME" --password-stdin << parameters.mirror_url >>
+        for attempt in 1 2 3; do
+          if echo "$DOCKER_MIRROR_ACCESS_TOKEN" | docker login --username "$DOCKER_MIRROR_USERNAME" --password-stdin << parameters.mirror_url >>; then
+            exit 0
+          fi
+          [ "$attempt" -lt 3 ] && sleep 5
+        done
+        # The mirror is only a cache, so never fail the build over it.
+        echo "WARNING: mirror login failed — falling back to direct Docker Hub pulls." >&2
+        docker buildx rm builder
+        docker buildx create --use --name builder
+        echo 'MIRROR_AVAILABLE=false' >> "$BASH_ENV"
+        echo 'MIRROR_LOGIN_FAILED=true' >> "$BASH_ENV"
   - run:
       name: Docker Build & Push
       command: |
