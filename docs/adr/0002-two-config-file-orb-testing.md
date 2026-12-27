@@ -3,7 +3,8 @@
 **Date:** 2026-04-18
 **Status:** Accepted
 **Author:** lucos-developer[bot]
-**Related issues:** #124
+**Related issues:** #124  
+**Update (#206):** the `orb-tools` jobs named below were replaced by jobs calling the v1 CircleCI CLI directly: `publish-dev`, `pack-orb` and `release-orb`. The two-file decision is unchanged.
 
 ## Context
 

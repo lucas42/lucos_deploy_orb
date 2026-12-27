@@ -2,9 +2,39 @@ version: 2.1
 
 orbs:
   deploy: lucos/deploy@dev:alpha
-  orb-tools: circleci/orb-tools@10.0
+
+executors:
+  # The v1 CLI. ":latest" is still v0, which calls an API that shuts down on 2027-01-01.
+  circleci-cli:
+    docker:
+      - image: circleci/circleci-cli:v1
 
 jobs:
+  pack-orb:
+    executor: circleci-cli
+    steps:
+      - checkout
+      - run:
+          name: Pack and validate orb
+          command: |
+            circleci version
+            circleci orb pack src > orb.yml
+            # Validation needs no real token, but the CLI insists on one being set.
+            CIRCLE_TOKEN=dummy circleci orb validate orb.yml
+      - persist_to_workspace:
+          root: .
+          paths:
+            - orb.yml
+  release-orb:
+    executor: circleci-cli
+    steps:
+      - attach_workspace:
+          at: .
+      - run:
+          name: Publish a new patch version of the orb
+          command: |
+            circleci version
+            circleci orb publish increment orb.yml lucos/deploy --bump patch
   test-publish-docker:
     docker:
       - image: cimg/base:current
@@ -287,8 +317,7 @@ workflows:
       - test-calc-version-minor
       - test-calc-version-major
       - test-calc-version-many-tags
-      - orb-tools/pack:
-          persist-to-workspace: true
+      - pack-orb:
           requires:
             - test-publish-docker
             - test-publish-docker-with-mirror
@@ -300,19 +329,17 @@ workflows:
             branches:
               only:
                 - main
-      - orb-tools/increment:
+      - release-orb:
           context: orb-publishing
-          orb-ref: lucos/deploy
-          attach-workspace: true
           requires:
-            - orb-tools/pack
+            - pack-orb
           filters:
             branches:
               only:
                 - main
       - deploy-log:
           requires:
-            - orb-tools/increment
+            - release-orb
           filters:
             branches:
               only:
