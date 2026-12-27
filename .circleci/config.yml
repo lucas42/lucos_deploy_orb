@@ -2,10 +2,51 @@ version: 2.1
 setup: true
 
 orbs:
-  orb-tools: circleci/orb-tools@10.0
   continuation: circleci/continuation@1.0.0
 
+executors:
+  # The v1 CLI. ":latest" is still v0, which calls an API that shuts down on 2027-01-01.
+  circleci-cli:
+    docker:
+      - image: circleci/circleci-cli:v1
+
 jobs:
+  lint:
+    docker:
+      - image: cimg/python:3.13
+    steps:
+      - checkout
+      - run:
+          name: Lint YAML files
+          command: |
+            pip install yamllint
+            yamllint .
+  pack-orb:
+    executor: circleci-cli
+    steps:
+      - checkout
+      - run:
+          name: Pack and validate orb
+          command: |
+            circleci version
+            circleci orb pack src > orb.yml
+            # Validation needs no real token, but the CLI insists on one being set.
+            CIRCLE_TOKEN=dummy circleci orb validate orb.yml
+      - persist_to_workspace:
+          root: .
+          paths:
+            - orb.yml
+  publish-dev:
+    executor: circleci-cli
+    steps:
+      - attach_workspace:
+          at: .
+      - run:
+          name: Publish dev versions of the orb
+          command: |
+            circleci version
+            circleci orb publish orb.yml lucos/deploy@dev:alpha
+            circleci orb publish orb.yml "lucos/deploy@dev:${CIRCLE_SHA1:0:7}"
   trigger-tests:
     docker:
       - image: cimg/base:current
@@ -17,16 +58,13 @@ jobs:
 workflows:
   test-publish:
     jobs:
-      - orb-tools/lint
-      - orb-tools/pack:
-          persist-to-workspace: true
-      - orb-tools/publish-dev:
-          orb-name: lucos/deploy
+      - lint
+      - pack-orb
+      - publish-dev:
           context: orb-publishing
-          attach-workspace: true
           requires:
-            - orb-tools/lint
-            - orb-tools/pack
+            - lint
+            - pack-orb
       - trigger-tests:
           requires:
-            - orb-tools/publish-dev
+            - publish-dev
