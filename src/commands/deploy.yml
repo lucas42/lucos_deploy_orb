@@ -21,9 +21,12 @@ steps:
       name: Determine deployed version from git tags
       command: |
         git fetch --tags
-        VERSION=$(git tag --list 'v*' --sort=-v:refname | sed -n 1p | sed 's/^v//')
+        # This commit's own tag, not the repo's newest, so the image matches the checked-out compose file.
+        VERSION=$(git tag --list 'v*' --points-at HEAD --sort=-v:refname | sed -n 1p | sed 's/^v//')
         if [ -z "$VERSION" ]; then
-          VERSION="unknown"
+          echo "ERROR: no v* tag points at $(git rev-parse HEAD), so there is no released version of this commit to deploy."
+          echo "The build job tags a commit on main once its images are published; check that it succeeded."
+          exit 1
         fi
         echo "Deploying version: $VERSION"
         echo "export VERSION=$VERSION" >> "$BASH_ENV"
