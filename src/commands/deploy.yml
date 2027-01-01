@@ -93,11 +93,11 @@ steps:
         else
           TMPFILE=$(mktemp)
           trap 'rm -f "$TMPFILE"' EXIT
-          if fetch_creds lucos_deploy_orb/deploy "$TMPFILE"; then
-            # The Loganne key is fetched only by the step which sends events
-            grep -v '^KEY_LUCOS_LOGANNE=' "$TMPFILE" >> "$BASH_ENV" || true
+          # Only this line is loaded, so the envfile's other values don't reach later steps
+          if fetch_creds lucos_deploy_orb/deploy "$TMPFILE" && grep '^KEY_LUCOS_MONITORING=' "$TMPFILE" >> "$BASH_ENV"; then
+            echo "Fetched KEY_LUCOS_MONITORING"
           else
-            echo "WARNING: could not fetch deploy infrastructure credentials from creds.l42.eu — monitoring suppression will be skipped"
+            echo "WARNING: could not get KEY_LUCOS_MONITORING from creds.l42.eu — monitoring suppression will be skipped"
           fi
         fi
   - run:
