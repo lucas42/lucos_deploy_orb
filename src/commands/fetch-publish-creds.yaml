@@ -1,13 +1,9 @@
 steps:
+  - fetch-creds:
+      envfile: lucos_deploy_orb/publish
+      destination: /dev/shm/publish-creds.env
   - run:
-      name: Populate known_hosts
+      name: Load deploy_orb publish envfile
       command: |
-        ssh-keyscan -p 2202 -H creds.l42.eu >> ~/.ssh/known_hosts
-      max_auto_reruns: 5
-      auto_rerun_delay: 30s
-  - run:
-      name: Fetch deploy_orb publish envfile
-      command: |
-        scp -s -P 2202 -o BatchMode=yes docker-deploy@creds.l42.eu:lucos_deploy_orb/publish/.env /dev/stdout >> "$BASH_ENV"
-      max_auto_reruns: 5
-      auto_rerun_delay: 30s
+        cat /dev/shm/publish-creds.env >> "$BASH_ENV"
+        rm -f /dev/shm/publish-creds.env

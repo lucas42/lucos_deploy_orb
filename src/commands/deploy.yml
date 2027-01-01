@@ -37,26 +37,19 @@ steps:
       name: Populate known_hosts
       command: |
         ssh-keyscan -p << parameters.ssh-port >> -H << parameters.host-domain >> >> ~/.ssh/known_hosts
-        # Only scan creds.l42.eu if we'll actually need to connect to it.
-        # Skip if the production envfile is pre-supplied via LUCOS_DEPLOY_ENV_BASE64
-        # (e.g. for self-deploying services like lucos_creds). In that case the
-        # infrastructure credentials SCP is non-fatal, so no host key needed.
-        if [ -z "$LUCOS_DEPLOY_ENV_BASE64" ]; then
-          ssh-keyscan -p 2202 -H creds.l42.eu >> ~/.ssh/known_hosts
-        fi
       max_auto_reruns: 5
       auto_rerun_delay: 30s
   - run:
-      name: Fetch production envfile
+      name: Use pre-supplied production envfile, if there is one
       command: |
         if [ -n "$LUCOS_DEPLOY_ENV_BASE64" ]; then
           echo "Using pre-supplied production envfile from LUCOS_DEPLOY_ENV_BASE64"
           printf '%s' "$LUCOS_DEPLOY_ENV_BASE64" | base64 -d > .env
-        else
-          scp -s -P 2202 -o BatchMode=yes docker-deploy@creds.l42.eu:$CIRCLE_PROJECT_REPONAME/production/.env .
         fi
-      max_auto_reruns: 5
-      auto_rerun_delay: 30s
+  - fetch-creds:
+      envfile: $CIRCLE_PROJECT_REPONAME/production
+      destination: .env
+      unless-set: LUCOS_DEPLOY_ENV_BASE64
   - run:
       name: Validate envfile contains PORT (if required)
       command: |
@@ -87,25 +80,27 @@ steps:
           ARCH=<< parameters.architecture >> \
           docker compose pull $service
         done
+  # KEY_LUCOS_MONITORING can instead be set as a CircleCI project env var, for services which
+  # can't reach creds.l42.eu during their own deploy
+  - fetch-creds:
+      envfile: lucos_deploy_orb/deploy
+      destination: /dev/shm/monitoring-creds.env
+      unless-set: KEY_LUCOS_MONITORING
+      warn-only: true
   - run:
-      name: Fetch deploy infrastructure credentials
+      name: Load KEY_LUCOS_MONITORING
       command: |
-        # KEY_LUCOS_MONITORING is normally provided by this SCP (from lucos_deploy_orb/deploy/.env
-        # on creds.l42.eu). The pre-set check allows it to be supplied as a CircleCI project
-        # env var instead, bypassing the SCP (useful for services that cannot connect to
-        # creds.l42.eu during their own deploy).
         if [ -n "$KEY_LUCOS_MONITORING" ]; then
-          echo "KEY_LUCOS_MONITORING already set — skipping infrastructure credential fetch from creds.l42.eu"
-        else
-          TMPFILE=$(mktemp)
-          trap 'rm -f "$TMPFILE"' EXIT
-          if scp -s -P 2202 -o BatchMode=yes \
-               docker-deploy@creds.l42.eu:lucos_deploy_orb/deploy/.env "$TMPFILE"; then
-            cat "$TMPFILE" >> "$BASH_ENV"
-          else
-            echo "WARNING: could not fetch deploy infrastructure credentials from creds.l42.eu — monitoring suppression will be skipped"
-          fi
+          echo "KEY_LUCOS_MONITORING already set"
+          exit 0
         fi
+        # Only this line is loaded, so the envfile's other values don't reach later steps
+        if grep '^KEY_LUCOS_MONITORING=' /dev/shm/monitoring-creds.env >> "$BASH_ENV"; then
+          echo "Fetched KEY_LUCOS_MONITORING"
+        else
+          echo "WARNING: could not get KEY_LUCOS_MONITORING from creds.l42.eu — monitoring suppression will be skipped"
+        fi
+        rm -f /dev/shm/monitoring-creds.env
   - run:
       name: Suppress monitoring alerts during deploy
       command: |
@@ -185,19 +180,14 @@ steps:
       name: Delete envfile
       command: |
         rm -f .env
-  - run:
-      name: Send deploy log to loganne
-      # Loganne often fails to respond in time if it itself (or lucos_router) has just been
-      # deployed and hasn't yet finished starting up.  On fail, wait 30 secs and try again.
-      command: |
-        curl https://loganne.l42.eu/events --data '{
+  - send-loganne-event:
+      payload: |
+        {
           "type":"deploySystem",
           "source":"lucos_deploy_orb",
-          "systemDeployed":"'"$CIRCLE_PROJECT_REPONAME"'",
+          "systemDeployed":"$CIRCLE_PROJECT_REPONAME",
           "deployTarget":"<< parameters.host-domain >>",
           "sshPort":"<< parameters.ssh-port >>",
-          "humanReadable":"Deployed '"$CIRCLE_PROJECT_REPONAME"' v'"$VERSION"' to << parameters.host-domain >>",
-          "version":"'"$VERSION"'"
-        }' -H "Content-Type: application/json" --fail
-      max_auto_reruns: 5
-      auto_rerun_delay: 30s
+          "humanReadable":"Deployed $CIRCLE_PROJECT_REPONAME v$VERSION to << parameters.host-domain >>",
+          "version":"$VERSION"
+        }

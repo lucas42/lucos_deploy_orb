@@ -294,19 +294,53 @@ jobs:
             [ "$VERSION" = "1.2.15001" ] || { echo "FAIL: expected 1.2.15001, got $VERSION"; exit 1; }
             echo "PASS: VERSION=$VERSION"
 
+  test-send-loganne-event:
+    docker:
+      - image: cimg/python:3.13
+    steps:
+      - run:
+          name: Start a stand-in Loganne
+          background: true
+          command: |
+            cat > stand-in.py \<< 'EOF'
+            import http.server, json, os, re
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def do_POST(self):
+                    body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                    authed = bool(re.fullmatch(r"Bearer \S+", self.headers.get("Authorization", "")))
+                    # Records only the outcome, never the key
+                    with open("result", "w") as result:
+                        result.write(f"authed={authed} systemDeployed={body['systemDeployed']}\n")
+                    self.send_response(202)
+                    self.end_headers()
+            http.server.HTTPServer(("localhost", 8765), Handler).serve_forever()
+            EOF
+            python3 stand-in.py
+      - run:
+          name: Wait for the stand-in
+          command: |
+            timeout 30 bash -c 'until (: > /dev/tcp/localhost/8765) 2>/dev/null; do sleep 1; done'
+      - deploy/send-loganne-event:
+          endpoint: http://localhost:8765/events
+          payload: '{"systemDeployed":"$CIRCLE_PROJECT_REPONAME"}'
+      - run:
+          name: Assert the event arrived with a key (proves CI can read lucos_deploy_orb/deploy)
+          command: |
+            cat result
+            grep -qx "authed=True systemDeployed=$CIRCLE_PROJECT_REPONAME" result
+
   deploy-log:
     docker:
       - image: cimg/base:current
     steps:
-      - run:
-          name: Send deploy log to loganne
-          command: |
-            curl https://loganne.l42.eu/events --data '{
+      - deploy/send-loganne-event:
+          payload: |
+            {
               "type":"publishedOrb",
               "source":"lucos_deploy_orb",
-              "systemDeployed":"'"$CIRCLE_PROJECT_REPONAME"'",
-              "humanReadable":"Published circleci orb '"$CIRCLE_PROJECT_REPONAME"'"
-            }' -H "Content-Type: application/json" --fail
+              "systemDeployed":"$CIRCLE_PROJECT_REPONAME",
+              "humanReadable":"Published circleci orb $CIRCLE_PROJECT_REPONAME"
+            }
 
 workflows:
   test-deploy:
@@ -317,6 +351,7 @@ workflows:
       - test-calc-version-minor
       - test-calc-version-major
       - test-calc-version-many-tags
+      - test-send-loganne-event
       - pack-orb:
           requires:
             - test-publish-docker
@@ -325,6 +360,7 @@ workflows:
             - test-calc-version-minor
             - test-calc-version-major
             - test-calc-version-many-tags
+            - test-send-loganne-event
           filters:
             branches:
               only:

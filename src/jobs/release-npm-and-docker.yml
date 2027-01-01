@@ -6,10 +6,11 @@ steps:
   - calc-version
   - check-npm-release-needed
   - publish-npm
-  - loganne-publish:
-      tech: "npm"
   - publish-docker:
       platform: "linux/amd64,linux/arm64"
   - push-release-tag
+  # Last, so that a failed event can't stop the publishing above
+  - loganne-publish:
+      tech: "npm"
   - loganne-publish:
       tech: "dockerhub"

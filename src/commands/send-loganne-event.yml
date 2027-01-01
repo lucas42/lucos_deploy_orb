@@ -1,0 +1,41 @@
+description: "Sends an event to Loganne, authenticated with lucos_deploy_orb's key from creds.l42.eu."
+parameters:
+  payload:
+    type: string
+    description: The event as JSON. Shell variables in it are expanded.
+  endpoint:
+    type: string
+    default: https://loganne.l42.eu/events
+    description: Where to send the event (overridden by the orb's own tests)
+steps:
+  - fetch-creds:
+      envfile: lucos_deploy_orb/deploy
+      # /dev/shm is held in memory, so the envfile never reaches disk
+      destination: /dev/shm/loganne-creds.env
+  - run:
+      name: Send event to Loganne
+      # Loganne often fails to respond in time if it itself (or lucos_router) has just been
+      # deployed and hasn't yet finished starting up.  On fail, wait 30 secs and try again.
+      # Build logs are public: never print the key, or use `set -x` here.
+      command: |
+        set +x
+        # Built before the key is fetched, so it can't expand it
+        PAYLOAD=$(cat \<<END_OF_PAYLOAD
+        << parameters.payload >>
+        END_OF_PAYLOAD
+        )
+        LOGANNE_KEY=$(sed -n 's/^KEY_LUCOS_LOGANNE=//p' /dev/shm/loganne-creds.env | tr -d '"\r')
+
+        if [ -z "$LOGANNE_KEY" ]; then
+          echo "ERROR: could not get KEY_LUCOS_LOGANNE, so not sending the event"
+          exit 1
+        fi
+        # The header goes in on stdin, to keep the key off curl's command line
+        printf 'header = "Authorization: Bearer %s"\n' "$LOGANNE_KEY" | curl --config - "<< parameters.endpoint >>" --data "$PAYLOAD" -H "Content-Type: application/json" --fail
+      max_auto_reruns: 5
+      auto_rerun_delay: 30s
+  # Not deleted by the step above, as its automatic reruns need it
+  - run:
+      name: Delete Loganne envfile
+      when: always
+      command: rm -f /dev/shm/loganne-creds.env

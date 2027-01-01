@@ -1,0 +1,42 @@
+description: "Fetches an envfile from creds.l42.eu. Needs the docker-deploy SSH key."
+parameters:
+  envfile:
+    type: string
+    description: Which to fetch, as <system>/<environment>
+  destination:
+    type: string
+    description: Where to save it. Only ever holds a complete file from this fetch.
+  warn-only:
+    type: boolean
+    default: false
+    description: Carry on, without the file, if it can't be fetched
+  unless-set:
+    type: string
+    default: ""
+    description: Name of an environment variable which, if set, means there's nothing to fetch
+steps:
+  - run:
+      name: Fetch << parameters.envfile >> envfile from creds.l42.eu
+      command: |
+        SKIP_VAR="<< parameters.unless-set >>"
+        if [ -n "$SKIP_VAR" ] && [ -n "${!SKIP_VAR:-}" ]; then
+          echo "$SKIP_VAR is set, so not fetching"
+          exit 0
+        fi
+        DESTINATION="<< parameters.destination >>"
+        rm -f "$DESTINATION" "$DESTINATION.part"
+        mkdir -p ~/.ssh
+        for attempt in 1 2 3; do
+          ssh-keygen -F '[creds.l42.eu]:2202' > /dev/null 2>&1 || ssh-keyscan -p 2202 -H creds.l42.eu >> ~/.ssh/known_hosts || true
+          if timeout 30 scp -q -s -P 2202 -o BatchMode=yes -o ConnectTimeout=10 "docker-deploy@creds.l42.eu:<< parameters.envfile >>/.env" "$DESTINATION.part"; then
+            mv "$DESTINATION.part" "$DESTINATION"
+            exit 0
+          fi
+          [ "$attempt" -eq 3 ] || sleep 10
+        done
+        rm -f "$DESTINATION.part"
+        echo "Could not fetch << parameters.envfile >>/.env from creds.l42.eu" >&2
+        << parameters.warn-only >> && exit 0
+        exit 1
+      max_auto_reruns: 5
+      auto_rerun_delay: 30s
