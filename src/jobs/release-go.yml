@@ -1,0 +1,11 @@
+docker:
+  - image: cimg/base:current
+steps:
+  - checkout
+  - fetch-publish-creds
+  - calc-version
+  # Go installs from git tags, so the tag is the release: check before pushing it
+  - check-go-module-version
+  - push-release-tag
+  - loganne-publish:
+      tech: "Go"

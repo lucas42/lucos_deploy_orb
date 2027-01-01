@@ -329,6 +329,33 @@ jobs:
             cat result
             grep -qx "authed=True systemDeployed=$CIRCLE_PROJECT_REPONAME" result
 
+  test-check-go-module-version:
+    docker:
+      - image: cimg/base:current
+    steps:
+      - checkout
+      - run:
+          name: Check each version and module path combination
+          command: |
+            script="$PWD/src/scripts/check-go-module-version.sh"
+            cd "$(mktemp -d)"
+            expect() { # Usage: expect <pass|fail> <version> <module-path>
+              printf 'module %s\n\ngo 1.25.0\n' "$3" > go.mod
+              if VERSION="$2" bash "$script"; then got=pass; else got=fail; fi
+              [ "$got" = "$1" ] || { echo "FAIL: $2 with $3 should $1"; exit 1; }
+            }
+            expect pass 1.0.0 github.com/lucas42/example
+            expect fail 2.0.0 github.com/lucas42/example
+            expect pass 2.0.0 github.com/lucas42/example/v2
+            expect fail 1.3.0 github.com/lucas42/example/v2
+      # Also run the command itself, to show the orb packs the script correctly
+      - run:
+          name: Set up a module for the command
+          command: |
+            printf 'module github.com/lucas42/example\n' > go.mod
+            echo "export VERSION=1.0.0" >> "$BASH_ENV"
+      - deploy/check-go-module-version
+
   deploy-log:
     docker:
       - image: cimg/base:current
@@ -352,6 +379,7 @@ workflows:
       - test-calc-version-major
       - test-calc-version-many-tags
       - test-send-loganne-event
+      - test-check-go-module-version
       - pack-orb:
           requires:
             - test-publish-docker
@@ -361,6 +389,7 @@ workflows:
             - test-calc-version-major
             - test-calc-version-many-tags
             - test-send-loganne-event
+            - test-check-go-module-version
           filters:
             branches:
               only:

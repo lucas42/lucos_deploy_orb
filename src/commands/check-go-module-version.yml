@@ -1,0 +1,5 @@
+description: "Fails unless the VERSION from calc-version suits the module path in go.mod. Run before anything is tagged."
+steps:
+  - run:
+      name: Check version matches the go.mod module path
+      command: <<include(scripts/check-go-module-version.sh)>>
