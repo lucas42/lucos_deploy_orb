@@ -94,7 +94,8 @@ steps:
           TMPFILE=$(mktemp)
           trap 'rm -f "$TMPFILE"' EXIT
           if fetch_creds lucos_deploy_orb/deploy "$TMPFILE"; then
-            cat "$TMPFILE" >> "$BASH_ENV"
+            # The Loganne key is fetched only by the step which sends events
+            grep -v '^KEY_LUCOS_LOGANNE=' "$TMPFILE" >> "$BASH_ENV" || true
           else
             echo "WARNING: could not fetch deploy infrastructure credentials from creds.l42.eu — monitoring suppression will be skipped"
           fi

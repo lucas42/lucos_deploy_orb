@@ -324,7 +324,7 @@ jobs:
           endpoint: http://localhost:8765/events
           payload: '{"systemDeployed":"$CIRCLE_PROJECT_REPONAME"}'
       - run:
-          name: Assert the event arrived with a key (proves CI can read lucos_deploy_orb/production)
+          name: Assert the event arrived with a key (proves CI can read lucos_deploy_orb/deploy)
           command: |
             cat result
             grep -qx "authed=True systemDeployed=$CIRCLE_PROJECT_REPONAME" result

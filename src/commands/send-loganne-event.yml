@@ -25,7 +25,7 @@ steps:
         ENVFILE=$(mktemp -p /dev/shm)
         trap 'rm -f "$ENVFILE"' EXIT
         LOGANNE_KEY=""
-        if fetch_creds lucos_deploy_orb/production "$ENVFILE"; then
+        if fetch_creds lucos_deploy_orb/deploy "$ENVFILE"; then
           LOGANNE_KEY=$(sed -n 's/^KEY_LUCOS_LOGANNE=//p' "$ENVFILE" | tr -d '"\r')
         fi
         rm -f "$ENVFILE"
