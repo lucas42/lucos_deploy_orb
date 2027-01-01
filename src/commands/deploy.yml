@@ -185,19 +185,14 @@ steps:
       name: Delete envfile
       command: |
         rm -f .env
-  - run:
-      name: Send deploy log to loganne
-      # Loganne often fails to respond in time if it itself (or lucos_router) has just been
-      # deployed and hasn't yet finished starting up.  On fail, wait 30 secs and try again.
-      command: |
-        curl https://loganne.l42.eu/events --data '{
+  - send-loganne-event:
+      payload: |
+        {
           "type":"deploySystem",
           "source":"lucos_deploy_orb",
-          "systemDeployed":"'"$CIRCLE_PROJECT_REPONAME"'",
+          "systemDeployed":"$CIRCLE_PROJECT_REPONAME",
           "deployTarget":"<< parameters.host-domain >>",
           "sshPort":"<< parameters.ssh-port >>",
-          "humanReadable":"Deployed '"$CIRCLE_PROJECT_REPONAME"' v'"$VERSION"' to << parameters.host-domain >>",
-          "version":"'"$VERSION"'"
-        }' -H "Content-Type: application/json" --fail
-      max_auto_reruns: 5
-      auto_rerun_delay: 30s
+          "humanReadable":"Deployed $CIRCLE_PROJECT_REPONAME v$VERSION to << parameters.host-domain >>",
+          "version":"$VERSION"
+        }
