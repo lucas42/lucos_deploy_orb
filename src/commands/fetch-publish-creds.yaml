@@ -1,11 +1,9 @@
 steps:
-  - setup-creds-fetch
+  - fetch-creds:
+      envfile: lucos_deploy_orb/publish
+      destination: /dev/shm/publish-creds.env
   - run:
-      name: Fetch deploy_orb publish envfile
+      name: Load deploy_orb publish envfile
       command: |
-        ENVFILE=$(mktemp)
-        trap 'rm -f "$ENVFILE"' EXIT
-        fetch_creds lucos_deploy_orb/publish "$ENVFILE"
-        cat "$ENVFILE" >> "$BASH_ENV"
-      max_auto_reruns: 5
-      auto_rerun_delay: 30s
+        cat /dev/shm/publish-creds.env >> "$BASH_ENV"
+        rm -f /dev/shm/publish-creds.env

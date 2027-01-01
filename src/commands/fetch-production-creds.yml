@@ -3,10 +3,6 @@ steps:
   - add_ssh_keys:
       fingerprints:
         - "b7:75:7e:64:66:44:40:06:95:b4:ad:cd:07:a7:6f:08"
-  - setup-creds-fetch
-  - run:
-      name: Fetch production envfile
-      command: |
-        fetch_creds "$CIRCLE_PROJECT_REPONAME/production" .env
-      max_auto_reruns: 5
-      auto_rerun_delay: 30s
+  - fetch-creds:
+      envfile: $CIRCLE_PROJECT_REPONAME/production
+      destination: .env

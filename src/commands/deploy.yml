@@ -39,18 +39,17 @@ steps:
         ssh-keyscan -p << parameters.ssh-port >> -H << parameters.host-domain >> >> ~/.ssh/known_hosts
       max_auto_reruns: 5
       auto_rerun_delay: 30s
-  - setup-creds-fetch
   - run:
-      name: Fetch production envfile
+      name: Use pre-supplied production envfile, if there is one
       command: |
         if [ -n "$LUCOS_DEPLOY_ENV_BASE64" ]; then
           echo "Using pre-supplied production envfile from LUCOS_DEPLOY_ENV_BASE64"
           printf '%s' "$LUCOS_DEPLOY_ENV_BASE64" | base64 -d > .env
-        else
-          fetch_creds "$CIRCLE_PROJECT_REPONAME/production" .env
         fi
-      max_auto_reruns: 5
-      auto_rerun_delay: 30s
+  - fetch-creds:
+      envfile: $CIRCLE_PROJECT_REPONAME/production
+      destination: .env
+      unless-set: LUCOS_DEPLOY_ENV_BASE64
   - run:
       name: Validate envfile contains PORT (if required)
       command: |
@@ -81,25 +80,27 @@ steps:
           ARCH=<< parameters.architecture >> \
           docker compose pull $service
         done
+  # KEY_LUCOS_MONITORING can instead be set as a CircleCI project env var, for services which
+  # can't reach creds.l42.eu during their own deploy
+  - fetch-creds:
+      envfile: lucos_deploy_orb/deploy
+      destination: /dev/shm/monitoring-creds.env
+      unless-set: KEY_LUCOS_MONITORING
+      warn-only: true
   - run:
-      name: Fetch deploy infrastructure credentials
+      name: Load KEY_LUCOS_MONITORING
       command: |
-        # KEY_LUCOS_MONITORING is normally provided by this SCP (from lucos_deploy_orb/deploy/.env
-        # on creds.l42.eu). The pre-set check allows it to be supplied as a CircleCI project
-        # env var instead, bypassing the SCP (useful for services that cannot connect to
-        # creds.l42.eu during their own deploy).
         if [ -n "$KEY_LUCOS_MONITORING" ]; then
-          echo "KEY_LUCOS_MONITORING already set — skipping infrastructure credential fetch from creds.l42.eu"
-        else
-          TMPFILE=$(mktemp)
-          trap 'rm -f "$TMPFILE"' EXIT
-          # Only this line is loaded, so the envfile's other values don't reach later steps
-          if fetch_creds lucos_deploy_orb/deploy "$TMPFILE" && grep '^KEY_LUCOS_MONITORING=' "$TMPFILE" >> "$BASH_ENV"; then
-            echo "Fetched KEY_LUCOS_MONITORING"
-          else
-            echo "WARNING: could not get KEY_LUCOS_MONITORING from creds.l42.eu — monitoring suppression will be skipped"
-          fi
+          echo "KEY_LUCOS_MONITORING already set"
+          exit 0
         fi
+        # Only this line is loaded, so the envfile's other values don't reach later steps
+        if grep '^KEY_LUCOS_MONITORING=' /dev/shm/monitoring-creds.env >> "$BASH_ENV"; then
+          echo "Fetched KEY_LUCOS_MONITORING"
+        else
+          echo "WARNING: could not get KEY_LUCOS_MONITORING from creds.l42.eu — monitoring suppression will be skipped"
+        fi
+        rm -f /dev/shm/monitoring-creds.env
   - run:
       name: Suppress monitoring alerts during deploy
       command: |
