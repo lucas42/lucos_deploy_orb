@@ -14,6 +14,12 @@ steps:
       # deployed and hasn't yet finished starting up.  On fail, wait 30 secs and try again.
       # Build logs are public: never print the key, or use `set -x` here.
       command: |
+        set +x
+        # Built before the key is fetched, so it can't expand it
+        PAYLOAD=$(cat \<<END_OF_PAYLOAD
+        << parameters.payload >>
+        END_OF_PAYLOAD
+        )
         # /dev/shm is held in memory, so the envfile never reaches disk.
         ENVFILE=$(mktemp -p /dev/shm)
         trap 'rm -f "$ENVFILE"' EXIT
@@ -30,10 +36,6 @@ steps:
         done
         rm -f "$ENVFILE"
 
-        PAYLOAD=$(cat \<<END_OF_PAYLOAD
-        << parameters.payload >>
-        END_OF_PAYLOAD
-        )
         if [ -z "$LOGANNE_KEY" ]; then
           echo "WARNING: could not fetch KEY_LUCOS_LOGANNE — sending the event without it"
         fi
