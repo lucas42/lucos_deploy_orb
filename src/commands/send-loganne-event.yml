@@ -8,6 +8,7 @@ parameters:
     default: https://loganne.l42.eu/events
     description: Where to send the event (overridden by the orb's own tests)
 steps:
+  - setup-creds-fetch
   - run:
       name: Send event to Loganne
       # Loganne often fails to respond in time if it itself (or lucos_router) has just been
@@ -23,27 +24,17 @@ steps:
         # /dev/shm is held in memory, so the envfile never reaches disk.
         ENVFILE=$(mktemp -p /dev/shm)
         trap 'rm -f "$ENVFILE"' EXIT
-        mkdir -p ~/.ssh
         LOGANNE_KEY=""
-        for attempt in 1 2 3; do
-          # A lucos_creds deploy has no creds.l42.eu host key yet
-          ssh-keygen -F '[creds.l42.eu]:2202' > /dev/null 2>&1 || ssh-keyscan -p 2202 -H creds.l42.eu >> ~/.ssh/known_hosts || true
-          if timeout 30 scp -q -s -P 2202 -o BatchMode=yes -o ConnectTimeout=10 docker-deploy@creds.l42.eu:lucos_deploy_orb/production/.env "$ENVFILE"; then
-            LOGANNE_KEY=$(sed -n 's/^KEY_LUCOS_LOGANNE=//p' "$ENVFILE" | tr -d '"\r')
-            break
-          fi
-          [ "$attempt" -eq 3 ] || sleep 10
-        done
+        if fetch_creds lucos_deploy_orb/production "$ENVFILE"; then
+          LOGANNE_KEY=$(sed -n 's/^KEY_LUCOS_LOGANNE=//p' "$ENVFILE" | tr -d '"\r')
+        fi
         rm -f "$ENVFILE"
 
         if [ -z "$LOGANNE_KEY" ]; then
-          echo "WARNING: could not fetch KEY_LUCOS_LOGANNE — sending the event without it"
+          echo "ERROR: could not get KEY_LUCOS_LOGANNE, so not sending the event"
+          exit 1
         fi
         # The header goes in on stdin, to keep the key off curl's command line
-        {
-          if [ -n "$LOGANNE_KEY" ]; then
-            printf 'header = "Authorization: Bearer %s"\n' "$LOGANNE_KEY"
-          fi
-        } | curl --config - "<< parameters.endpoint >>" --data "$PAYLOAD" -H "Content-Type: application/json" --fail
+        printf 'header = "Authorization: Bearer %s"\n' "$LOGANNE_KEY" | curl --config - "<< parameters.endpoint >>" --data "$PAYLOAD" -H "Content-Type: application/json" --fail
       max_auto_reruns: 5
       auto_rerun_delay: 30s
